@@ -6,13 +6,9 @@ const path = require('path');
 const app = express();
 const PORT = 3000;
 
-// Permite que Express lea cuerpos de petición en formato JSON
 app.use(express.json());
-
-// Sirve automáticamente los archivos del Front-end (como index.html) desde /public
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Conexión a la base de datos local (se crea usuarios.db si no existe)
 const db = new sqlite3.Database('./usuarios.db', (error) => {
   if (error) {
     console.error('Error al conectar con la base de datos:', error.message);
@@ -21,44 +17,50 @@ const db = new sqlite3.Database('./usuarios.db', (error) => {
   }
 });
 
-// Crea la tabla usuarios si aún no existe
+// 1. Tabla con columna edad
 db.run(`
   CREATE TABLE IF NOT EXISTS usuarios (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     nombre TEXT NOT NULL,
+    edad INTEGER NOT NULL,
     correo TEXT NOT NULL UNIQUE,
     password TEXT NOT NULL,
     fecha_registro DATETIME DEFAULT CURRENT_TIMESTAMP
   )
 `);
 
-// Endpoint de prueba para verificar que la API responde
 app.get('/api/mensaje', (req, res) => {
   res.json({
     mensaje: 'API de registro de usuarios funcionando'
   });
 });
 
-// Endpoint para registrar un usuario (Create)
+// 2. Registrar usuario incluyendo edad
 app.post('/api/usuarios', async (req, res) => {
-  const { nombre, correo, password } = req.body;
+  const { nombre, edad, correo, password } = req.body;
+  const edadNumero = Number(edad);
 
-  if (!nombre || !correo || !password) {
+  if (!nombre || edad === undefined || edad === '' || !correo || !password) {
     return res.status(400).json({
       mensaje: 'Todos los campos son obligatorios'
     });
   }
 
+  if (!Number.isInteger(edadNumero) || edadNumero < 1 || edadNumero > 120) {
+    return res.status(400).json({
+      mensaje: 'La edad debe ser un número entero entre 1 y 120'
+    });
+  }
+
   try {
-    // Cifra la contraseña con un "salt" de 10 rondas
     const passwordCifrado = await bcrypt.hash(password, 10);
 
     const consulta = `
-      INSERT INTO usuarios (nombre, correo, password)
-      VALUES (?, ?, ?)
+      INSERT INTO usuarios (nombre, edad, correo, password)
+      VALUES (?, ?, ?, ?)
     `;
 
-    db.run(consulta, [nombre, correo, passwordCifrado], function (error) {
+    db.run(consulta, [nombre.trim(), edadNumero, correo.trim(), passwordCifrado], function (error) {
       if (error) {
         if (error.message.includes('UNIQUE')) {
           return res.status(409).json({
@@ -74,8 +76,9 @@ app.post('/api/usuarios', async (req, res) => {
         mensaje: 'Usuario registrado correctamente',
         usuario: {
           id: this.lastID,
-          nombre,
-          correo
+          nombre: nombre.trim(),
+          edad: edadNumero,
+          correo: correo.trim()
         }
       });
     });
@@ -86,11 +89,12 @@ app.post('/api/usuarios', async (req, res) => {
   }
 });
 
-// Endpoint para listar usuarios sin exponer la contraseña (Read)
+// 3. Listar usuarios incluyendo edad (sin password)
 app.get('/api/usuarios', (req, res) => {
   const consulta = `
-    SELECT id, nombre, correo, fecha_registro
+    SELECT id, nombre, edad, correo, fecha_registro
     FROM usuarios
+    ORDER BY id DESC
   `;
 
   db.all(consulta, [], (error, filas) => {
@@ -100,6 +104,27 @@ app.get('/api/usuarios', (req, res) => {
       });
     }
     res.json(filas);
+  });
+});
+
+// 4. Eliminar usuario por ID (compatible con el botón Eliminar del frontend)
+app.delete('/api/usuarios/:id', (req, res) => {
+  const { id } = req.params;
+
+  db.run('DELETE FROM usuarios WHERE id = ?', [id], function (error) {
+    if (error) {
+      return res.status(500).json({
+        mensaje: 'Error al eliminar el usuario'
+      });
+    }
+    if (this.changes === 0) {
+      return res.status(404).json({
+        mensaje: 'Usuario no encontrado'
+      });
+    }
+    res.json({
+      mensaje: 'Usuario eliminado correctamente'
+    });
   });
 });
 

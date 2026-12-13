@@ -63,6 +63,8 @@
 
     <form id="formularioRegistro">
       <input type="text" id="nombre" placeholder="Nombre completo" required>
+      <!-- Nuevo campo para la edad -->
+      <input type="number" id="edad" placeholder="Edad" min="1" max="120" required>
       <input type="email" id="correo" placeholder="Correo electrónico" required>
       <input type="password" id="password" placeholder="Contraseña" required>
       <button type="submit">Registrar usuario</button>
@@ -83,10 +85,13 @@
       evento.preventDefault();
 
       const nombre = document.getElementById('nombre').value;
+      // Capturamos el valor de la edad
+      const edad = document.getElementById('edad').value;
       const correo = document.getElementById('correo').value;
       const password = document.getElementById('password').value;
 
-      const datosUsuario = { nombre, correo, password };
+      // Incluimos la edad en el objeto que se envía al backend
+      const datosUsuario = { nombre, edad, correo, password };
 
       try {
         const respuesta = await fetch('/api/usuarios', {
@@ -124,8 +129,9 @@
         usuarios.forEach((usuario) => {
           const div = document.createElement('div');
           div.className = 'usuario';
+          // Mostramos la edad en la tarjeta del usuario
           div.innerHTML = `
-            <strong>${usuario.nombre}</strong><br>
+            <strong>${usuario.nombre}</strong> (${usuario.edad} años)<br>
             Correo: ${usuario.correo}<br>
             Fecha: ${usuario.fecha_registro}
           `;
