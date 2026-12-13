@@ -2,13 +2,17 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Registro de Usuarios</title>
   <style>
+    * {
+      box-sizing: border-box;
+    }
     body {
       font-family: Arial, sans-serif;
       background-color: #f4f6f8;
       margin: 0;
-      padding: 40px;
+      padding: 40px 16px;
     }
     .contenedor {
       max-width: 700px;
@@ -21,6 +25,7 @@
     h1, h2 {
       text-align: center;
       color: #333;
+      margin-top: 0;
     }
     form {
       display: flex;
@@ -31,6 +36,12 @@
     input {
       padding: 10px;
       font-size: 16px;
+      border: 1px solid #ccc;
+      border-radius: 5px;
+    }
+    input:focus {
+      outline: none;
+      border-color: #007bff;
     }
     button {
       padding: 12px;
@@ -41,17 +52,40 @@
       font-size: 16px;
       border-radius: 5px;
     }
-    button:hover {
+    button:hover:not(:disabled) {
       background-color: #0056b3;
+    }
+    button:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
     }
     .mensaje {
       text-align: center;
       font-weight: bold;
       margin-bottom: 15px;
+      padding: 10px 14px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+    }
+    .mensaje:empty {
+      display: none;
+    }
+    .mensaje.exito {
+      display: block;
+      color: #0f5132;
+      background-color: #d1e7dd;
+      border-color: #badbcc;
+    }
+    .mensaje.error {
+      display: block;
+      color: #842029;
+      background-color: #f8d7da;
+      border-color: #f5c2c7;
     }
     .usuario {
       background-color: #eef2f5;
-      padding: 10px;
+      padding: 10px 12px;
       margin-bottom: 8px;
       border-radius: 5px;
     }
@@ -63,14 +97,13 @@
 
     <form id="formularioRegistro">
       <input type="text" id="nombre" placeholder="Nombre completo" required>
-      <!-- Nuevo campo para la edad -->
       <input type="number" id="edad" placeholder="Edad" min="1" max="120" required>
       <input type="email" id="correo" placeholder="Correo electrónico" required>
-      <input type="password" id="password" placeholder="Contraseña" required>
-      <button type="submit">Registrar usuario</button>
+      <input type="password" id="password" placeholder="Contraseña" minlength="6" required>
+      <button type="submit" id="btnSubmit">Registrar usuario</button>
     </form>
 
-    <div id="mensaje" class="mensaje"></div>
+    <div id="mensaje" class="mensaje" role="status" aria-live="polite"></div>
 
     <h2>Usuarios registrados</h2>
     <div id="listaUsuarios"></div>
@@ -78,20 +111,52 @@
 
   <script>
     const formulario = document.getElementById('formularioRegistro');
+    const btnSubmit = document.getElementById('btnSubmit');
     const mensaje = document.getElementById('mensaje');
     const listaUsuarios = document.getElementById('listaUsuarios');
 
+    let usuariosCache = [];
+
+    function mostrarMensaje(texto, tipo = 'exito') {
+      mensaje.textContent = texto;
+      mensaje.className = `mensaje ${tipo}`;
+    }
+
+    function limpiarMensaje() {
+      mensaje.textContent = '';
+      mensaje.className = 'mensaje';
+    }
+
+    function correoYaExiste(correo) {
+      const correoNormalizado = correo.trim().toLowerCase();
+      return usuariosCache.some(
+        (usuario) => usuario.correo.toLowerCase() === correoNormalizado
+      );
+    }
+
     formulario.addEventListener('submit', async function (evento) {
       evento.preventDefault();
+      limpiarMensaje();
 
-      const nombre = document.getElementById('nombre').value;
-      // Capturamos el valor de la edad
-      const edad = document.getElementById('edad').value;
-      const correo = document.getElementById('correo').value;
+      const nombre = document.getElementById('nombre').value.trim();
+      const edad = Number(document.getElementById('edad').value);
+      const correo = document.getElementById('correo').value.trim();
       const password = document.getElementById('password').value;
 
-      // Incluimos la edad en el objeto que se envía al backend
+      if (!Number.isInteger(edad) || edad < 1 || edad > 120) {
+        mostrarMensaje('Ingresa una edad válida entre 1 y 120 años.', 'error');
+        return;
+      }
+
+      if (correoYaExiste(correo)) {
+        mostrarMensaje('Ese correo electrónico ya está registrado.', 'error');
+        return;
+      }
+
       const datosUsuario = { nombre, edad, correo, password };
+
+      btnSubmit.disabled = true;
+      btnSubmit.textContent = 'Registrando...';
 
       try {
         const respuesta = await fetch('/api/usuarios', {
@@ -105,17 +170,17 @@
         const resultado = await respuesta.json();
 
         if (respuesta.ok) {
-          mensaje.style.color = 'green';
-          mensaje.textContent = resultado.mensaje;
+          mostrarMensaje(resultado.mensaje || 'Usuario registrado correctamente.', 'exito');
           formulario.reset();
-          cargarUsuarios();
+          await cargarUsuarios();
         } else {
-          mensaje.style.color = 'red';
-          mensaje.textContent = resultado.mensaje;
+          mostrarMensaje(resultado.mensaje || 'No se pudo registrar el usuario.', 'error');
         }
       } catch (error) {
-        mensaje.style.color = 'red';
-        mensaje.textContent = 'Error al conectar con el servidor';
+        mostrarMensaje('Error al conectar con el servidor.', 'error');
+      } finally {
+        btnSubmit.disabled = false;
+        btnSubmit.textContent = 'Registrar usuario';
       }
     });
 
@@ -123,13 +188,18 @@
       try {
         const respuesta = await fetch('/api/usuarios');
         const usuarios = await respuesta.json();
+        usuariosCache = usuarios;
 
         listaUsuarios.innerHTML = '';
+
+        if (usuarios.length === 0) {
+          listaUsuarios.textContent = 'Aún no hay usuarios registrados.';
+          return;
+        }
 
         usuarios.forEach((usuario) => {
           const div = document.createElement('div');
           div.className = 'usuario';
-          // Mostramos la edad en la tarjeta del usuario
           div.innerHTML = `
             <strong>${usuario.nombre}</strong> (${usuario.edad} años)<br>
             Correo: ${usuario.correo}<br>
